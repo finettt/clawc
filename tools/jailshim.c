@@ -119,14 +119,16 @@ static int path_writable(const char *p)
 
 static void deny(void) { errno = EACCES; }
 
-/* ---- real libc pointers, resolved lazily ---- */
-#define RESOLVE(fn) \
-    static int (*real_##fn)(); \
+/* ---- real libc pointers, resolved lazily.  The pointer prototype is
+   explicit: under C23 (the default in GCC >= 15) an empty `()` parameter
+   list means zero parameters, so the old untyped form no longer compiles. */
+#define RESOLVE(fn, proto) \
+    static int (*real_##fn) proto; \
     if (!real_##fn) *(void **)(&real_##fn) = dlsym(RTLD_NEXT, #fn)
 
 int open(const char *p, int flags, ...)
 {
-    RESOLVE(open);
+    RESOLVE(open, (const char *, int, mode_t));
     mode_t mode = 0;
     if (flags & O_CREAT) {
         va_list ap;
@@ -145,7 +147,7 @@ int open(const char *p, int flags, ...)
 
 int open64(const char *p, int flags, ...)
 {
-    RESOLVE(open64);
+    RESOLVE(open64, (const char *, int, mode_t));
     mode_t mode = 0;
     if (flags & O_CREAT) {
         va_list ap;
@@ -164,7 +166,7 @@ int open64(const char *p, int flags, ...)
 
 int openat(int dirfd, const char *p, int flags, ...)
 {
-    RESOLVE(openat);
+    RESOLVE(openat, (int, const char *, int, mode_t));
     mode_t mode = 0;
     char link[64], target[PATH_MAX];
     ssize_t n;
@@ -201,7 +203,7 @@ int openat(int dirfd, const char *p, int flags, ...)
 
 int openat64(int dirfd, const char *p, int flags, ...)
 {
-    RESOLVE(openat64);
+    RESOLVE(openat64, (int, const char *, int, mode_t));
     mode_t mode = 0;
     if (flags & O_CREAT) {
         va_list ap;
@@ -220,14 +222,14 @@ int openat64(int dirfd, const char *p, int flags, ...)
 
 int creat(const char *p, mode_t mode)
 {
-    RESOLVE(creat);
+    RESOLVE(creat, (const char *, mode_t));
     if (!path_writable(p)) { deny(); return -1; }
     return real_creat(p, mode);
 }
 
 int creat64(const char *p, mode_t mode)
 {
-    RESOLVE(creat64);
+    RESOLVE(creat64, (const char *, mode_t));
     if (!path_writable(p)) { deny(); return -1; }
     return real_creat64(p, mode);
 }
@@ -259,7 +261,7 @@ FILE *freopen(const char *p, const char *mode, FILE *stream)
 #define WRAP1(fn, ret, fail, expr) \
     ret fn(const char *p) \
     { \
-        RESOLVE(fn); \
+        RESOLVE(fn, (const char *)); \
         if (!path_writable(p)) { deny(); return fail; } \
         return expr; \
     }
@@ -270,126 +272,126 @@ WRAP1(remove, int, -1, real_remove(p))
 
 int mkdir(const char *p, mode_t mode)
 {
-    RESOLVE(mkdir);
+    RESOLVE(mkdir, (const char *, mode_t));
     if (!path_writable(p)) { deny(); return -1; }
     return real_mkdir(p, mode);
 }
 
 int truncate(const char *p, off_t length)
 {
-    RESOLVE(truncate);
+    RESOLVE(truncate, (const char *, off_t));
     if (!path_writable(p)) { deny(); return -1; }
     return real_truncate(p, length);
 }
 
 int truncate64(const char *p, off64_t length)
 {
-    RESOLVE(truncate64);
+    RESOLVE(truncate64, (const char *, off64_t));
     if (!path_writable(p)) { deny(); return -1; }
     return real_truncate64(p, length);
 }
 
 int unlinkat(int dirfd, const char *p, int flags)
 {
-    RESOLVE(unlinkat);
+    RESOLVE(unlinkat, (int, const char *, int));
     if (!path_writable(p)) { deny(); return -1; }
     return real_unlinkat(dirfd, p, flags);
 }
 
 int rename(const char *from, const char *to)
 {
-    RESOLVE(rename);
+    RESOLVE(rename, (const char *, const char *));
     if (!path_writable(from) || !path_writable(to)) { deny(); return -1; }
     return real_rename(from, to);
 }
 
 int renameat(int ofd, const char *from, int nfd, const char *to)
 {
-    RESOLVE(renameat);
+    RESOLVE(renameat, (int, const char *, int, const char *));
     if (!path_writable(from) || !path_writable(to)) { deny(); return -1; }
     return real_renameat(ofd, from, nfd, to);
 }
 
 int mkdirat(int dirfd, const char *p, mode_t mode)
 {
-    RESOLVE(mkdirat);
+    RESOLVE(mkdirat, (int, const char *, mode_t));
     if (!path_writable(p)) { deny(); return -1; }
     return real_mkdirat(dirfd, p, mode);
 }
 
 int link(const char *from, const char *to)
 {
-    RESOLVE(link);
+    RESOLVE(link, (const char *, const char *));
     if (!path_writable(from) || !path_writable(to)) { deny(); return -1; }
     return real_link(from, to);
 }
 
 int linkat(int ofd, const char *from, int nfd, const char *to, int flags)
 {
-    RESOLVE(linkat);
+    RESOLVE(linkat, (int, const char *, int, const char *, int));
     if (!path_writable(from) || !path_writable(to)) { deny(); return -1; }
     return real_linkat(ofd, from, nfd, to, flags);
 }
 
 int symlink(const char *target, const char *linkpath)
 {
-    RESOLVE(symlink);
+    RESOLVE(symlink, (const char *, const char *));
     if (!path_writable(linkpath)) { deny(); return -1; }
     return real_symlink(target, linkpath);
 }
 
 int symlinkat(const char *target, int dirfd, const char *linkpath)
 {
-    RESOLVE(symlinkat);
+    RESOLVE(symlinkat, (const char *, int, const char *));
     if (!path_writable(linkpath)) { deny(); return -1; }
     return real_symlinkat(target, dirfd, linkpath);
 }
 
 int chmod(const char *p, mode_t mode)
 {
-    RESOLVE(chmod);
+    RESOLVE(chmod, (const char *, mode_t));
     if (!path_writable(p)) { deny(); return -1; }
     return real_chmod(p, mode);
 }
 
 int fchmodat(int dirfd, const char *p, mode_t mode, int flags)
 {
-    RESOLVE(fchmodat);
+    RESOLVE(fchmodat, (int, const char *, mode_t, int));
     if (!path_writable(p)) { deny(); return -1; }
     return real_fchmodat(dirfd, p, mode, flags);
 }
 
 int chown(const char *p, uid_t uid, gid_t gid)
 {
-    RESOLVE(chown);
+    RESOLVE(chown, (const char *, uid_t, gid_t));
     if (!path_writable(p)) { deny(); return -1; }
     return real_chown(p, uid, gid);
 }
 
 int lchown(const char *p, uid_t uid, gid_t gid)
 {
-    RESOLVE(lchown);
+    RESOLVE(lchown, (const char *, uid_t, gid_t));
     if (!path_writable(p)) { deny(); return -1; }
     return real_lchown(p, uid, gid);
 }
 
 int fchownat(int dirfd, const char *p, uid_t uid, gid_t gid, int flags)
 {
-    RESOLVE(fchownat);
+    RESOLVE(fchownat, (int, const char *, uid_t, gid_t, int));
     if (!path_writable(p)) { deny(); return -1; }
     return real_fchownat(dirfd, p, uid, gid, flags);
 }
 
 int mknod(const char *p, mode_t mode, dev_t dev)
 {
-    RESOLVE(mknod);
+    RESOLVE(mknod, (const char *, mode_t, dev_t));
     if (!path_writable(p)) { deny(); return -1; }
     return real_mknod(p, mode, dev);
 }
 
 int mknodat(int dirfd, const char *p, mode_t mode, dev_t dev)
 {
-    RESOLVE(mknodat);
+    RESOLVE(mknodat, (int, const char *, mode_t, dev_t));
     if (!path_writable(p)) { deny(); return -1; }
     return real_mknodat(dirfd, p, mode, dev);
 }
