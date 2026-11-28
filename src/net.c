@@ -578,5 +578,14 @@ int net_connect(const char *host, const char *port, int timeout_s,
         close(fd);
         return -1;
     }
+    /* The SOCKS5/HTTP-CONNECT handshake reused tcp_direct(), which left
+       SO_RCVTIMEO/SO_SNDTIMEO on this fd. For a long-poll read (e.g.
+       Telegram getUpdates) those linger and turn an idle wait into an early
+       EAGAIN, so clear them: the caller enforces its own timeouts. */
+    {
+        struct timeval tv = {0, 0};
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+    }
     return fd;
 }
