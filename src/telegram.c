@@ -359,8 +359,9 @@ static int tg_poll_updates(TgRun *run, int timeout_s) {
         sleep((unsigned)(retry > 0 ? retry : 5));
         rc = -1;
     } else if (r->status < 200 || r->status >= 300) {
-        fprintf(stderr, "[telegram] getUpdates HTTP %ld: %.200s\n", r->status,
-                r->err ? r->err : r->body.s ? r->body.s : "");
+        fprintf(stderr, "[telegram] getUpdates HTTP %ld (err=%s body=%.200s)\n",
+                r->status, r->err ? r->err : "-",
+                r->body.s ? r->body.s : "");
         rc = -1;
     } else {
         JVal *root = json_parse(r->body.s);
@@ -772,6 +773,8 @@ static void tg_reply(TgRun *run, Agent *tmpl, long long chat_id, long long sende
     } else {
         tg_send_chunked(run, chat_id, reply.s);
     }
+    fprintf(stderr, "[telegram] replying to chat %lld (%zu chars)\n",
+            chat_id, reply.len);
 
     /* detach stack callbacks before the session outlives this frame */
     a->cb_user = NULL;
@@ -821,7 +824,6 @@ int telegram_run(Agent *tmpl, const TgCfg *tg) {
             failures = 0;
         else
             failures++;
-
         while (run.npending > 0) {
             long long cid = run.pending[0].chat_id, sender = run.pending[0].sender_id;
             int is_cb = run.pending[0].is_cb;
@@ -849,8 +851,12 @@ int telegram_run(Agent *tmpl, const TgCfg *tg) {
         (void)before;
 
         if (failures > 0) {
-            unsigned backoff = failures > 6 ? 60 : (unsigned)(1 << (failures > 5 ? 5 : failures));
-            fprintf(stderr, "[telegram] backing off %us\n", backoff);
+            /* Escalating backoff: 2,4,8,16,32, then capped at 30s. A fresh
+               healthy circuit recovers a dropped Tor tunnel within ~30s, so
+               the cap gives it room without leaving long gaps once steady. */
+            unsigned backoff = failures >= 5 ? 30 : (unsigned)(1u << (failures + 1));
+            fprintf(stderr, "[telegram] poll failed (x%u), backing off %us\n",
+                    failures, backoff);
             sleep(backoff);
         }
     }
